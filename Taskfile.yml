@@ -1,0 +1,60 @@
+version: "3"
+
+tasks:
+  default:
+    desc: Show available commands
+    cmds:
+      - task --list
+  hooks:install:
+    desc: Configure Git hooks
+    cmds:
+      - git config --local core.hooksPath .githooks
+  run:
+    desc: Run the backend application
+    cmds:
+      - go run ./cmd/server
+
+  format:
+    desc: Format Go source files
+    cmds:
+      - golangci-lint fmt
+
+  lint:
+    desc: Check code quality and formatting
+    cmds:
+      - golangci-lint config verify
+      - golangci-lint run ./...
+
+  build:
+    desc: Check application compilation
+    cmds:
+      - go build ./...
+
+  test:
+    desc: Run all tests
+    cmds:
+      - go test ./... -count=1
+
+  test:architecture:
+    desc: Run architecture tests
+    cmds:
+      - go test ./tests/architecture -v -count=1
+
+  deps:tidy:
+    desc: Synchronize module dependencies
+    cmds:
+      - go mod tidy
+
+  deps:check:
+    desc: Check module dependencies
+    cmds:
+      - go mod tidy -diff
+      - go mod verify
+
+  check:
+    desc: Run the complete quality gate
+    cmds:
+      - task: deps:check
+      - task: lint
+      - task: build
+      - task: test

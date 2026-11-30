@@ -1,0 +1,27 @@
+{
+  "editor.formatOnSave": true,
+
+  "[go]": {
+    "editor.defaultFormatter": "golang.go",
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": {
+      "source.organizeImports": "explicit"
+    }
+  },
+
+  "[yaml]": {
+    "editor.defaultFormatter": "redhat.vscode-yaml",
+    "editor.formatOnSave": true,
+    "editor.tabSize": 2,
+    "editor.insertSpaces": true
+  },
+
+  "go.formatTool": "default",
+
+  "gopls": {
+    "formatting.local": "github.com/ivan-chulannikov/ai-code-review-backend"
+  },
+
+  "yaml.format.enable": true,
+  "yaml.validate": true
+}

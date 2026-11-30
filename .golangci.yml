@@ -1,0 +1,129 @@
+version: "2"
+
+linters:
+  default: none
+
+  enable:
+    # Code quality
+    - govet
+    - staticcheck
+    - unused
+    - ineffassign
+    - gocritic
+    - gocognit
+    - nestif
+    - nakedret
+    - predeclared
+    - recvcheck
+
+    # Error handling
+    - errcheck
+    - errorlint
+    - nilerr
+    - errname
+
+    # Security
+    - gosec
+
+    # HTTP and context
+    - bodyclose
+    - noctx
+    - containedctx
+    - contextcheck
+
+    # Code style and naming
+    - revive
+
+    # Serialization
+    - musttag
+
+    # Logging
+    - loggercheck
+
+    # Testing
+    - thelper
+    - tparallel
+
+    # Architecture
+    - depguard
+
+    # Linter directives
+    - nolintlint
+
+  settings:
+    errcheck:
+      check-type-assertions: true
+      check-blank: true
+
+    gocognit:
+      min-complexity: 20
+
+    nestif:
+      min-complexity: 5
+
+    nakedret:
+      max-func-lines: 0
+
+    nolintlint:
+      allow-unused: false
+      require-explanation: true
+      require-specific: true
+
+    depguard:
+      rules:
+        review-core:
+          list-mode: original
+          files:
+            - "**/internal/review/*.go"
+            - "**/internal/review/**/*.go"
+          allow:
+            - "$gostd"
+          deny:
+            - pkg: "net/http"
+              desc: HTTP belongs to adapters.
+            - pkg: "database/sql"
+              desc: Database access belongs to adapters.
+
+        http-adapter:
+          list-mode: strict
+          files:
+            - "**/internal/adapters/http/*.go"
+            - "**/internal/adapters/http/**/*.go"
+          allow:
+            - "$gostd"
+            - "github.com/ivan-chulannikov/ai-code-review-backend/internal/review$"
+
+        ollama-adapter:
+          list-mode: strict
+          files:
+            - "**/internal/adapters/ollama/*.go"
+            - "**/internal/adapters/ollama/**/*.go"
+          allow:
+            - "$gostd"
+            - "github.com/ivan-chulannikov/ai-code-review-backend/internal/review$"
+
+        config:
+          list-mode: strict
+          files:
+            - "**/internal/config/*.go"
+            - "**/internal/config/**/*.go"
+          allow:
+            - "$gostd"
+
+        composition-root:
+          list-mode: strict
+          files:
+            - "**/cmd/server/*.go"
+            - "**/cmd/server/**/*.go"
+          allow:
+            - "$gostd"
+            - "github.com/ivan-chulannikov/ai-code-review-backend/internal/"
+
+formatters:
+  enable:
+    - goimports
+
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/ivan-chulannikov/ai-code-review-backend

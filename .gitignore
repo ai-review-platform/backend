@@ -1,0 +1,32 @@
+# Compiled binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+
+# Build artifacts
+/bin/
+/dist/
+/build/
+
+# Test coverage
+*.out
+coverage.html
+coverage.xml
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Local configuration
+Taskfile.local.yml
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
