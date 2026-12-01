@@ -6,14 +6,24 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      force:
+        description: Run checks without task cache
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: backend-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  ci:
-    uses: ai-review-platform/pipeline/.github/workflows/backend.yml@08d610a4f1dfbb0add48eec4fffb5f43fe1b7adf
+  pre-merge:
+    name: Pre-merge
+    uses: ai-review-platform/pipeline/.github/workflows/pre-merge.yml@v1.0.0
+    with:
+      project: backend
+      force: ${{ inputs.force || false }}
