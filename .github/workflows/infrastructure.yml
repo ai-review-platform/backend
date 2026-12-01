@@ -1,0 +1,33 @@
+name: Backend Infrastructure CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.golangci.yml'
+      - 'go.mod'
+      - 'go.sum'
+      - 'tests/architecture/**'
+      - '.github/**'
+      - 'Taskfile.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.golangci.yml'
+      - 'go.mod'
+      - 'go.sum'
+      - 'tests/architecture/**'
+      - '.github/**'
+      - 'Taskfile.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-infrastructure-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: ai-review-platform/pipeline/.github/workflows/backend-infrastructure.yml@08d610a4f1dfbb0add48eec4fffb5f43fe1b7adf
