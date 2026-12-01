@@ -1,0 +1,19 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: ai-review-platform/pipeline/.github/workflows/backend.yml@08d610a4f1dfbb0add48eec4fffb5f43fe1b7adf
