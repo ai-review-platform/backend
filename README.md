@@ -6,8 +6,21 @@ Backend-сервис для AI Code Review Assistant — приложения д
 
 ## Связанные репозитории
 
-- [Frontend — Angular + TypeScript](https://github.com/ivan-chulannikov/ai-code-review-assistant)
-- [Backend — Go](https://github.com/ivan-chulannikov/ai-code-review-backend)
+- [Общая документация](https://github.com/ai-review-platform/docs)
+- [Frontend — Angular + TypeScript](https://github.com/ai-review-platform/frontend)
+- [Pipeline — общая CI-инфраструктура](https://github.com/ai-review-platform/pipeline)
+
+## Текущее состояние
+
+Репозиторий содержит минимальный Go-скелет backend-сервиса:
+
+- реализована точка входа `cmd/server/main.go`, которая пока выводит диагностическое сообщение;
+- настроены Go Modules, Taskfile, линтер и архитектурные проверки;
+- подключены CI и отдельные проверки инфраструктурных правил;
+- HTTP-сервер, API, база данных, аутентификация, бизнес-логика и интеграция с LLM пока не реализованы.
+
+Разделы архитектурных правил описывают целевую структуру и ограничения для будущей
+реализации. Их нельзя трактовать как перечень уже существующих пакетов.
 
 ## Технологический стек
 
@@ -128,7 +141,7 @@ Quality Gate включает проверку зависимостей, лин�
 - [x] Архитектурные тесты.
 - [x] Quality Gate.
 - [x] Настройка Git hooks.
-- [ ] CI pipeline.
+- [x] CI pipeline через репозиторий `pipeline`.
 
 ### Backend
 
