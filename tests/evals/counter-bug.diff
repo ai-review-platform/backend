@@ -1,0 +1,12 @@
+--- a/Counter.jsx
++++ b/Counter.jsx
+@@ -1,4 +1,8 @@
+ function Counter() {
+   const [count, setCount] = React.useState(0);
+-  return <span>{count}</span>;
++  function addTwo() {
++    setCount(count + 1);
++    setCount(count + 1);
++  }
++  return <button onClick={addTwo}>+2 ({count})</button>;
+ }
