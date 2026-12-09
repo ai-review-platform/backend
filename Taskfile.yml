@@ -40,6 +40,13 @@ tasks:
     cmds:
       - go test ./tests/architecture -v -count=1
 
+  eval:ollama:
+    desc: Evaluate code review against local Ollama
+    env:
+      RUN_OLLAMA_EVAL: "1"
+    cmds:
+      - go test ./internal/adapters/ollama -run '^TestReviewEval$' -v -count=1
+
   deps:tidy:
     desc: Synchronize module dependencies
     cmds:
