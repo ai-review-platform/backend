@@ -10,13 +10,24 @@ import (
 func isAllowedGoPath(path string) bool {
 	allowedPrefixes := []string{
 		"cmd/server/",
+
+		// Business logic
 		"internal/review/",
+		"internal/auth/",
+
+		// Adapters
 		"internal/adapters/http/",
 		"internal/adapters/ollama/",
-		"internal/config/",
-		"tests/architecture/",
-	}
+		"internal/adapters/jwt/",
+		"internal/adapters/postgres/",
 
+		// Configuration
+		"internal/config/",
+
+		// Testing
+		"tests/architecture/",
+		"tests/testutils/",
+	}
 	for _, prefix := range allowedPrefixes {
 		if strings.HasPrefix(path, prefix) {
 			return true
@@ -68,10 +79,15 @@ func TestAllowedGoPaths(t *testing.T) {
 		{"server", "cmd/server/main.go", true},
 		{"review", "internal/review/service.go", true},
 		{"review_test", "internal/review/service_test.go", true},
+		{"auth", "internal/auth/service.go", true},
+		{"auth_test", "internal/auth/service_test.go", true},
 		{"http_adapter", "internal/adapters/http/handler.go", true},
 		{"ollama_adapter", "internal/adapters/ollama/client.go", true},
+		{"jwt_adapter", "internal/adapters/jwt/token_verifier.go", true},
+		{"postgres_adapter", "internal/adapters/postgres/connection.go", true},
 		{"config", "internal/config/config.go", true},
 		{"architecture_test", "tests/architecture/structure_test.go", true},
+		{"testutils", "tests/testutils/database.go", true},
 		{"nested_package", "internal/review/validation/code.go", true},
 
 		// Forbidden paths
@@ -80,6 +96,8 @@ func TestAllowedGoPaths(t *testing.T) {
 		{"utils", "internal/utils/helper.go", false},
 		{"services", "internal/services/service.go", false},
 		{"unknown_adapter", "internal/adapters/openai/client.go", false},
+		{"similar_adapter", "internal/adapters/postgresql/client.go", false},
+		{"adapter_nested_unknown", "internal/adapters/httpclient/client.go", false},
 		{"adapter_root", "internal/adapters/client.go", false},
 		{"unknown_tests", "tests/helpers/helper.go", false},
 		{"pkg_directory", "pkg/utils/helper.go", false},

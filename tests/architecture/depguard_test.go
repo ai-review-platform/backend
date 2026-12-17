@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-const modulePath = "github.com/ivan-chulannikov/ai-code-review-backend"
+const modulePath = "github.com/ai-review-platform/backend"
 
 type depguardCase struct {
 	name       string
@@ -33,9 +33,26 @@ func TestDepguard(t *testing.T) {
 		{"review_to_http", "internal/review", "internal/adapters/http", false},
 		{"review_to_ollama", "internal/review", "internal/adapters/ollama", false},
 		{"review_to_config", "internal/review", "internal/config", false},
+		{"review_to_postgres", "internal/review", "internal/adapters/postgres", false},
+		{"review_to_jwt_library", "internal/review", "github.com/golang-jwt/jwt/v5", false},
+		{"review_to_testcontainers", "internal/review", "github.com/testcontainers/testcontainers-go", false},
+
+		// Authentication core
+		{"auth_to_context", "internal/auth", "context", true},
+		{"auth_to_http_std", "internal/auth", "net/http", false},
+		{"auth_to_sql", "internal/auth", "database/sql", false},
+		{"auth_to_http", "internal/auth", "internal/adapters/http", false},
+		{"auth_to_postgres", "internal/auth", "internal/adapters/postgres", false},
+		{"auth_to_jwt_adapter", "internal/auth", "internal/adapters/jwt", false},
+		{"auth_to_jwt_library", "internal/auth", "github.com/golang-jwt/jwt/v5", false},
+		{"auth_to_goose", "internal/auth", "github.com/pressly/goose/v3", false},
 
 		// HTTP adapter
 		{"http_to_review", "internal/adapters/http", "internal/review", true},
+		{"http_to_auth", "internal/adapters/http", "internal/auth", true},
+		{"http_to_net_http", "internal/adapters/http", "net/http", true},
+		{"http_to_postgres", "internal/adapters/http", "internal/adapters/postgres", false},
+		{"http_to_jwt_library", "internal/adapters/http", "github.com/golang-jwt/jwt/v5", false},
 		{"http_to_ollama", "internal/adapters/http", "internal/adapters/ollama", false},
 		{"http_to_config", "internal/adapters/http", "internal/config", false},
 
@@ -43,6 +60,18 @@ func TestDepguard(t *testing.T) {
 		{"ollama_to_review", "internal/adapters/ollama", "internal/review", true},
 		{"ollama_to_http", "internal/adapters/ollama", "internal/adapters/http", false},
 		{"ollama_to_config", "internal/adapters/ollama", "internal/config", false},
+
+		// JWT adapter
+		{"jwt_to_auth", "internal/adapters/jwt", "internal/auth", true},
+		{"jwt_to_library", "internal/adapters/jwt", "github.com/golang-jwt/jwt/v5", true},
+		{"jwt_to_postgres", "internal/adapters/jwt", "internal/adapters/postgres", false},
+		{"jwt_to_http_stdlib", "internal/adapters/jwt", "net/http", true},
+
+		// PostgreSQL adapter
+		{"postgres_to_auth", "internal/adapters/postgres", "internal/auth", true},
+		{"postgres_to_pgx", "internal/adapters/postgres", "github.com/jackc/pgx/v5/pgxpool", true},
+		{"postgres_to_jwt", "internal/adapters/postgres", "internal/adapters/jwt", false},
+		{"postgres_to_goose", "internal/adapters/postgres", "github.com/pressly/goose/v3", false},
 
 		// Configuration
 		{"config_to_review", "internal/config", "internal/review", false},
@@ -54,6 +83,24 @@ func TestDepguard(t *testing.T) {
 		{"server_to_http", "cmd/server", "internal/adapters/http", true},
 		{"server_to_ollama", "cmd/server", "internal/adapters/ollama", true},
 		{"server_to_config", "cmd/server", "internal/config", true},
+		{"server_to_auth", "cmd/server", "internal/auth", true},
+		{"server_to_jwt", "cmd/server", "internal/adapters/jwt", true},
+		{"server_to_postgres", "cmd/server", "internal/adapters/postgres", true},
+		{"server_to_pgxpool", "cmd/server", "github.com/jackc/pgx/v5/pgxpool", true},
+		{"server_to_jwt_library", "cmd/server", "github.com/golang-jwt/jwt/v5", false},
+		{"server_to_testutils", "cmd/server", "tests/testutils", false},
+		{"server_to_testcontainers", "cmd/server", "github.com/testcontainers/testcontainers-go", false},
+		{"server_test_to_testutils", "cmd/server", "tests/testutils", true},
+		{"server_test_to_postgres", "cmd/server", "internal/adapters/postgres", true},
+		{"server_test_to_testcontainers", "cmd/server", "github.com/testcontainers/testcontainers-go", false},
+
+		// Test infrastructure
+		{"testutils_to_stdlib", "tests/testutils", "context", true},
+		{"testutils_to_jwt", "tests/testutils", "github.com/golang-jwt/jwt/v5", true},
+		{"testutils_to_goose", "tests/testutils", "github.com/pressly/goose/v3", true},
+		{"testutils_to_testcontainers", "tests/testutils", "github.com/testcontainers/testcontainers-go/modules/postgres", true},
+		{"testutils_to_auth", "tests/testutils", "internal/auth", false},
+		{"testutils_to_http", "tests/testutils", "internal/adapters/http", false},
 	}
 
 	for _, tt := range tests {
@@ -76,15 +123,23 @@ func prepareFixture(
 
 	dir := t.TempDir()
 
-	writeFile(t, dir, "go.mod", []byte(
-		"module "+modulePath+"\n\ngo 1.27.4\n",
-	))
+	goMod, err := os.ReadFile("../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "go.mod", goMod)
+
+	goSum, err := os.ReadFile("../../go.sum")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "go.sum", goSum)
 
 	writeFile(t, dir, ".golangci.yml", config)
 
 	importPath := tt.dependency
 
-	if strings.HasPrefix(tt.dependency, "internal/") {
+	if strings.HasPrefix(tt.dependency, "internal/") || strings.HasPrefix(tt.dependency, "tests/") {
 		importPath = modulePath + "/" + tt.dependency
 
 		writeFile(
@@ -97,7 +152,11 @@ func prepareFixture(
 
 	source := createSource(tt.source, importPath)
 
-	writeFile(t, dir, tt.source+"/probe.go", []byte(source))
+	fileName := "probe.go"
+	if strings.HasPrefix(tt.name, "server_test_") {
+		fileName = "probe_test.go"
+	}
+	writeFile(t, dir, tt.source+"/"+fileName, []byte(source))
 
 	return dir, importPath
 }

@@ -5,12 +5,15 @@ tasks:
     desc: Show available commands
     cmds:
       - task --list
+
   hooks:install:
     desc: Configure Git hooks
     cmds:
       - git config --local core.hooksPath .githooks
+
   run:
     desc: Run the backend application
+    dotenv: ['.env']
     cmds:
       - go run ./cmd/server
 

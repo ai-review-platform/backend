@@ -1,8 +1,6 @@
 # Backend Architecture and Development Rules
 
-> Статус: документ фиксирует архитектурные ограничения и целевую структуру backend.
-> На текущем этапе реализованы только Go-скелет, точка входа и архитектурные тесты;
-> HTTP API, база данных, аутентификация и бизнес-логика ещё отсутствуют.
+> Реализована проверка сессии по JWT и PostgreSQL. API анализа кода и LLM-интеграция пока не реализованы.
 
 ## 1. Project Context
 
@@ -14,15 +12,12 @@
 - Hexagonal Architecture (Ports & Adapters).
 - net/http.
 - REST API и JSON.
-- Ollama.
-- Qwen2.5-Coder 7B.
+- PostgreSQL 17, pgx, Goose и Testcontainers.
 - golangci-lint 2.15.0.
 - Go Task.
 - Standard Go testing.
 
-Frontend находится в отдельном репозитории:
-
-https://github.com/ivan-chulannikov/ai-code-review-assistant
+Frontend находится в [отдельном репозитории](https://github.com/ai-review-platform/frontend).
 
 Основная цель проекта — разработка сервиса анализа исходного кода с использованием LLM и практическое изучение AI Engineering.
 
@@ -74,21 +69,61 @@ https://github.com/ivan-chulannikov/ai-code-review-assistant
 
 - `cmd/server/`
 - `internal/review/`
+- `internal/auth/`
 - `internal/adapters/http/`
 - `internal/adapters/ollama/`
+- `internal/adapters/jwt/`
+- `internal/adapters/postgres/`
 - `internal/config/`
 - `tests/architecture/`
+- `tests/testutils/`
 
 Основные правила:
 
 - Review Core не импортирует адаптеры и конфигурацию.
+- Auth Core определяет порты `TokenVerifier` и `SessionRepository` и не импортирует HTTP, SQL, JWT или адаптеры.
 - HTTP Adapter взаимодействует с ядром через публичные контракты.
 - Ollama Adapter реализует исходящие порты ядра.
+- JWT Adapter проверяет токен; PostgreSQL Adapter читает сессии через pgx.
 - Адаптеры не импортируют друг друга.
 - Адаптеры не импортируют пакет конфигурации.
 - Composition Root отвечает за связывание зависимостей.
+- В `cmd/server` production-файлы не импортируют тестовые пакеты; тесты могут использовать `tests/testutils`.
 - Конфигурация передаётся явно.
 - Специфичные для инфраструктуры модели не распространяются в ядро приложения.
+
+Фактические направления зависимостей:
+
+```mermaid
+flowchart LR
+  Server[cmd/server] --> Config[internal/config]
+  Server --> Auth[internal/auth]
+  Server --> HTTP[internal/adapters/http]
+  Server --> JWT[internal/adapters/jwt]
+  Server --> PG[internal/adapters/postgres]
+  HTTP --> Auth
+  JWT --> Auth
+  PG --> Auth
+  Test[tests/testutils] --> TestInfra[Goose / Testcontainers / pgx / JWT library]
+```
+
+`internal/review` и `internal/adapters/ollama` разрешены правилами, но пакеты пока не созданы. Внутри `internal/adapters` допустимы только перечисленные адаптеры. Текущая структура:
+
+```text
+cmd/server/                 composition root и интеграционные тесты
+internal/auth/              сервис и исходящие порты
+internal/config/            загрузка переменных окружения
+internal/adapters/http/     маршрутизация и HTTP-ответы
+internal/adapters/jwt/      проверка JWT
+internal/adapters/postgres/  подключение и запрос сессии
+tests/architecture/         проверки структуры и depguard
+tests/testutils/            контейнер БД, миграции и фикстуры
+migrations/                 SQL-миграции Goose
+```
+
+Локально нужны Go 1.27.4, Task, golangci-lint 2.15.0, Docker Compose и Goose CLI для ручных миграций. Скопируйте `.env.example` в `.env` и замените шаблонные значения; реальные секреты не должны попадать в Git. `docker compose --env-file .env up -d postgres` запускает БД. Миграции применяются командой `goose -dir migrations postgres "$DATABASE_URL" up` после экспорта `DATABASE_URL` из `.env`. `task run` читает `.env` и запускает приложение. `task check` запускает интеграционные тесты с PostgreSQL через Testcontainers; тестовые миграции применяются автоматически.
+
+Реализован только `GET /api/auth/session`. Он читает cookie `access_token`, проверяет HS256 JWT и наличие активной сессии пользователя. Ответ имеет пустое тело: `200` при активной сессии, `401` при отсутствующем или недействительном токене либо неактивной сессии, `500` при внутренней ошибке проверки или БД.
 
 Не обходить ограничения depguard через промежуточные пакеты.
 

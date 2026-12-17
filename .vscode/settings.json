@@ -19,7 +19,7 @@
   "go.formatTool": "default",
 
   "gopls": {
-    "formatting.local": "github.com/ivan-chulannikov/ai-code-review-backend"
+    "formatting.local": "github.com/ai-review-platform/backend"
   },
 
   "yaml.format.enable": true,
