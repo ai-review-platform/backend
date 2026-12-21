@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ai-review-platform/backend/tests/testutils"
@@ -48,7 +49,11 @@ func TestLoginIntegration(t *testing.T) {
 			if cookie.Name == "refresh_token" {
 				refreshCookie = cookie
 			}
-			if !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.Path != "/" {
+			wantPath := "/api"
+			if cookie.Name == "refresh_token" {
+				wantPath = "/api/auth/refresh"
+			}
+			if !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.Path != wantPath {
 				t.Errorf("cookie %q has insecure attributes: %+v", cookie.Name, cookie)
 			}
 		}
@@ -94,6 +99,19 @@ func TestLoginIntegration(t *testing.T) {
 		if refreshResponse.Result().Cookies()[1].Value == refreshCookie.Value {
 			t.Fatal("expected refresh token rotation")
 		}
+		var newAccessCookie *http.Cookie
+		for _, cookie := range refreshResponse.Result().Cookies() {
+			if cookie.Name == "access_token" {
+				newAccessCookie = cookie
+			}
+		}
+		newSessionRequest := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/auth/session", nil)
+		newSessionRequest.AddCookie(newAccessCookie)
+		newSessionResponse := httptest.NewRecorder()
+		router.ServeHTTP(newSessionResponse, newSessionRequest)
+		if newSessionResponse.Code != http.StatusOK {
+			t.Fatalf("expected the new access token to work, got %d", newSessionResponse.Code)
+		}
 
 		replayRequest := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/auth/refresh", nil)
 		replayRequest.AddCookie(refreshCookie)
@@ -110,6 +128,13 @@ func TestLoginIntegration(t *testing.T) {
 		}
 		if replayError.Code != "REFRESH_TOKEN_INVALID" {
 			t.Fatalf("expected REFRESH_TOKEN_INVALID, got %q", replayError.Code)
+		}
+		var revoked bool
+		if err := pool.QueryRow(t.Context(), "SELECT revoked_at IS NOT NULL FROM sessions WHERE user_id = $1", userID).Scan(&revoked); err != nil {
+			t.Fatal(err)
+		}
+		if !revoked {
+			t.Fatal("expected replay to revoke the session")
 		}
 	})
 
@@ -143,4 +168,121 @@ func TestLoginIntegration(t *testing.T) {
 			}
 		})
 	}
+}
+
+//nolint:gocognit // The table-driven integration test intentionally covers the public refresh error contract.
+func TestRefreshIntegration(t *testing.T) {
+	pool := testutils.SetupTestDB(t)
+	const userID = "550e8400-e29b-41d4-a716-446655440020"
+	const email = "refresh.user@example.com"
+	const password = "correct horse battery staple"
+	testutils.CreateUser(t, pool, testutils.UserOptions{ID: userID, Email: email, Name: "Refresh User", EmailVerified: true})
+	testutils.CreatePasswordCredential(t, pool, userID, testutils.Argon2idHash(t, password))
+	router := newRouter(pool, testSecretKey)
+
+	login := func(t *testing.T) *http.Cookie {
+		t.Helper()
+		testutils.CreateUser(t, pool, testutils.UserOptions{ID: userID, Email: email, Name: "Refresh User", EmailVerified: true})
+		testutils.CreatePasswordCredential(t, pool, userID, testutils.Argon2idHash(t, password))
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/auth/login", strings.NewReader(`{"email":"refresh.user@example.com","password":"correct horse battery staple"}`))
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("login failed: %d %s", response.Code, response.Body.String())
+		}
+		for _, cookie := range response.Result().Cookies() {
+			if cookie.Name == "refresh_token" {
+				return cookie
+			}
+		}
+		t.Fatal("login did not return refresh cookie")
+		return nil
+	}
+
+	t.Run("all refresh error codes", func(t *testing.T) {
+		testutils.CleanupTestDB(t, pool)
+		tests := []struct {
+			name       string
+			mutateSQL  string
+			cookie     string
+			wantStatus int
+			wantCode   string
+		}{
+			{name: "missing", wantStatus: http.StatusUnauthorized, wantCode: "REFRESH_TOKEN_MISSING"},
+			{name: "invalid", cookie: "not-a-refresh-token", wantStatus: http.StatusUnauthorized, wantCode: "REFRESH_TOKEN_INVALID"},
+			{name: "expired", mutateSQL: "UPDATE refresh_tokens SET created_at = NOW() - INTERVAL '2 minutes', expires_at = NOW() - INTERVAL '1 minute'", wantStatus: http.StatusUnauthorized, wantCode: "REFRESH_TOKEN_EXPIRED"},
+			{name: "revoked session", mutateSQL: "UPDATE sessions SET revoked_at = NOW()", wantStatus: http.StatusUnauthorized, wantCode: "SESSION_REVOKED"},
+			{name: "expired session", mutateSQL: "UPDATE sessions SET created_at = NOW() - INTERVAL '2 minutes', expires_at = NOW() - INTERVAL '1 minute'", wantStatus: http.StatusUnauthorized, wantCode: "SESSION_EXPIRED"},
+		}
+		for _, test := range tests {
+			t.Run(test.name, func(t *testing.T) {
+				testutils.CleanupTestDB(t, pool)
+				refreshCookie := test.cookie
+				if refreshCookie == "" && test.mutateSQL != "" {
+					refreshCookie = login(t).Value
+					if test.mutateSQL != "" {
+						if _, err := pool.Exec(t.Context(), test.mutateSQL); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/auth/refresh", nil)
+				if refreshCookie != "" {
+					request.AddCookie(&http.Cookie{Name: "refresh_token", Value: refreshCookie, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+				}
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, request)
+				if response.Code != test.wantStatus {
+					t.Fatalf("expected %d, got %d", test.wantStatus, response.Code)
+				}
+				var body struct {
+					Code string `json:"code"`
+				}
+				if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+					t.Fatal(err)
+				}
+				if body.Code != test.wantCode {
+					t.Fatalf("expected %q, got %q", test.wantCode, body.Code)
+				}
+			})
+		}
+	})
+
+	t.Run("concurrent rotation has one winner and replay revokes session", func(t *testing.T) {
+		testutils.CleanupTestDB(t, pool)
+		refreshCookie := login(t)
+		responses := make([]int, 2)
+		var wait sync.WaitGroup
+		wait.Add(2)
+		for i := range responses {
+			go func(index int) {
+				defer wait.Done()
+				request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/auth/refresh", nil)
+				request.AddCookie(refreshCookie)
+				response := httptest.NewRecorder()
+				router.ServeHTTP(response, request)
+				responses[index] = response.Code
+			}(i)
+		}
+		wait.Wait()
+		successful, unauthorized := 0, 0
+		for _, status := range responses {
+			switch status {
+			case http.StatusOK:
+				successful++
+			case http.StatusUnauthorized:
+				unauthorized++
+			}
+		}
+		if successful != 1 || unauthorized != 1 {
+			t.Fatalf("expected one successful and one rejected rotation, got %v", responses)
+		}
+		var revoked bool
+		if err := pool.QueryRow(t.Context(), "SELECT revoked_at IS NOT NULL FROM sessions").Scan(&revoked); err != nil {
+			t.Fatal(err)
+		}
+		if !revoked {
+			t.Fatal("expected the replaying concurrent request to revoke the session")
+		}
+	})
 }

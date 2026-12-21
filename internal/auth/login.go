@@ -35,14 +35,11 @@ type TokenIssuer interface {
 	Issue(userID, sessionID string, expiresAt time.Time) (string, error)
 }
 
-// LoginResult contains the credentials that the HTTP adapter places in cookies.
-type LoginResult struct {
+// TokenPair contains the credentials that the HTTP adapter places in cookies.
+type TokenPair struct {
 	AccessToken  string
 	RefreshToken string
 }
-
-// RefreshResult contains newly issued authentication cookies.
-type RefreshResult struct{ AccessToken, RefreshToken string }
 
 // Login authenticates a user and persists its session and refresh-token hash.
 func (s *Service) Login(
@@ -51,33 +48,33 @@ func (s *Service) Login(
 	password string,
 	accessTokenTTL time.Duration,
 	refreshTokenTTL time.Duration,
-) (LoginResult, error) {
+) (TokenPair, error) {
 	email = strings.TrimSpace(email)
 	if email == "" || password == "" || accessTokenTTL <= 0 || refreshTokenTTL <= 0 {
-		return LoginResult{}, ErrInvalidRequest
+		return TokenPair{}, ErrInvalidRequest
 	}
 
 	credentials, err := s.loginRepository.FindCredentials(ctx, email)
 	if err != nil {
 		if errors.Is(err, ErrInvalidCredentials) {
-			return LoginResult{}, ErrInvalidCredentials
+			return TokenPair{}, ErrInvalidCredentials
 		}
-		return LoginResult{}, err
+		return TokenPair{}, err
 	}
 	if !s.passwordVerifier.Verify(password, credentials.PasswordHash) {
-		return LoginResult{}, ErrInvalidCredentials
+		return TokenPair{}, ErrInvalidCredentials
 	}
 	if !credentials.EmailVerified {
-		return LoginResult{}, ErrEmailNotVerified
+		return TokenPair{}, ErrEmailNotVerified
 	}
 
 	sessionID, err := randomUUID()
 	if err != nil {
-		return LoginResult{}, err
+		return TokenPair{}, err
 	}
 	refreshToken, err := randomToken()
 	if err != nil {
-		return LoginResult{}, err
+		return TokenPair{}, err
 	}
 	now := time.Now()
 	accessExpiresAt := now.Add(accessTokenTTL)
@@ -86,7 +83,7 @@ func (s *Service) Login(
 
 	accessToken, err := s.tokenIssuer.Issue(credentials.ID, sessionID, accessExpiresAt)
 	if err != nil {
-		return LoginResult{}, err
+		return TokenPair{}, err
 	}
 	if err := s.loginRepository.CreateSession(
 		ctx,
@@ -96,31 +93,36 @@ func (s *Service) Login(
 		refreshExpiresAt,
 		refreshExpiresAt,
 	); err != nil {
-		return LoginResult{}, err
+		return TokenPair{}, err
 	}
 
-	return LoginResult{AccessToken: accessToken, RefreshToken: refreshToken}, nil
+	return TokenPair{AccessToken: accessToken, RefreshToken: refreshToken}, nil
 }
 
-// Refresh atomically rotates a refresh token and issues a new access token.
-func (s *Service) Refresh(ctx context.Context, refreshToken string, accessTokenTTL, refreshTokenTTL time.Duration) (RefreshResult, error) {
+// Refresh atomically rotates a refresh token and issues a new access token
+// before the repository commits the rotation.
+func (s *Service) Refresh(ctx context.Context, refreshToken string, accessTokenTTL, refreshTokenTTL time.Duration) (TokenPair, error) {
 	if refreshToken == "" || accessTokenTTL <= 0 || refreshTokenTTL <= 0 {
-		return RefreshResult{}, ErrRefreshTokenInvalid
+		return TokenPair{}, ErrRefreshTokenInvalid
 	}
 	newRefreshToken, err := randomToken()
 	if err != nil {
-		return RefreshResult{}, err
+		return TokenPair{}, err
 	}
 	now := time.Now()
-	claims, err := s.refreshRepository.RotateRefreshToken(ctx, hashToken(refreshToken), hashToken(newRefreshToken), now.Add(refreshTokenTTL))
-	if err != nil {
-		return RefreshResult{}, err
-	}
-	accessToken, err := s.tokenIssuer.Issue(claims.UserID, claims.SessionID, now.Add(accessTokenTTL))
-	if err != nil {
-		return RefreshResult{}, err
-	}
-	return RefreshResult{AccessToken: accessToken, RefreshToken: newRefreshToken}, nil
+	return s.refreshRepository.RotateRefreshToken(
+		ctx,
+		hashToken(refreshToken),
+		hashToken(newRefreshToken),
+		now.Add(refreshTokenTTL),
+		func(claims RefreshClaims) (TokenPair, error) {
+			accessToken, err := s.tokenIssuer.Issue(claims.UserID, claims.SessionID, now.Add(accessTokenTTL))
+			if err != nil {
+				return TokenPair{}, err
+			}
+			return TokenPair{AccessToken: accessToken, RefreshToken: newRefreshToken}, nil
+		},
+	)
 }
 
 func randomUUID() (string, error) {

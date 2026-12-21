@@ -80,11 +80,11 @@ func newRouterWithConfig(pool *pgxpool.Pool, cfg config.Config) *http.ServeMux {
 	)
 	loginHandler := httpadapter.NewLoginHandler(
 		loginService.Login,
+		loginService.Refresh,
 		cfg.AccessTokenTTL,
 		cfg.RefreshTokenTTL,
 		cfg.CookieSecure,
 	)
-	loginHandler.SetRefresh(loginService.Refresh)
 
 	return httpadapter.NewRouter(sessionHandler, loginHandler)
 }

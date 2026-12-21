@@ -26,7 +26,7 @@ const (
 
 // RefreshRepository atomically rotates refresh tokens.
 type RefreshRepository interface {
-	RotateRefreshToken(ctx context.Context, oldHash, newHash string, newExpiresAt time.Time) (RefreshClaims, error)
+	RotateRefreshToken(ctx context.Context, oldHash, newHash string, newExpiresAt time.Time, issueTokens func(RefreshClaims) (TokenPair, error)) (TokenPair, error)
 }
 
 // RefreshClaims identifies the owner of a refresh token.

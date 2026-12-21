@@ -75,10 +75,10 @@ func (r *LoginRepository) CreateSession(
 }
 
 // RotateRefreshToken atomically consumes the presented token and stores its replacement.
-func (r *LoginRepository) RotateRefreshToken(ctx context.Context, oldHash, newHash string, newExpiresAt time.Time) (auth.RefreshClaims, error) {
+func (r *LoginRepository) RotateRefreshToken(ctx context.Context, oldHash, newHash string, newExpiresAt time.Time, issueTokens func(auth.RefreshClaims) (auth.TokenPair, error)) (auth.TokenPair, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return auth.RefreshClaims{}, err
+		return auth.TokenPair{}, err
 	}
 	defer func() {
 		if rollbackErr := tx.Rollback(ctx); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
@@ -94,35 +94,49 @@ func (r *LoginRepository) RotateRefreshToken(ctx context.Context, oldHash, newHa
 		WHERE rt.token_hash = $1 FOR UPDATE
 	`, oldHash).Scan(&tokenID, &sessionID, &userID, &tokenExpiresAt, &used, &revoked, &sessionRevoked, &sessionExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return auth.RefreshClaims{}, auth.ErrRefreshTokenInvalid
+		return auth.TokenPair{}, auth.ErrRefreshTokenInvalid
 	}
 	if err != nil {
-		return auth.RefreshClaims{}, err
+		return auth.TokenPair{}, err
 	}
 	if sessionRevoked {
-		return auth.RefreshClaims{}, auth.ErrSessionRevoked
+		return auth.TokenPair{}, auth.ErrSessionRevoked
 	}
 	if !sessionExpiresAt.After(time.Now()) {
-		return auth.RefreshClaims{}, auth.ErrSessionExpired
+		return auth.TokenPair{}, auth.ErrSessionExpired
 	}
-	if used || revoked {
-		return auth.RefreshClaims{}, auth.ErrRefreshTokenInvalid
+	if used {
+		if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at = NOW() WHERE id = $1 AND revoked_at IS NULL`, sessionID); err != nil {
+			return auth.TokenPair{}, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return auth.TokenPair{}, err
+		}
+		return auth.TokenPair{}, auth.ErrRefreshTokenInvalid
+	}
+	if revoked {
+		return auth.TokenPair{}, auth.ErrRefreshTokenInvalid
 	}
 	if !tokenExpiresAt.After(time.Now()) {
-		return auth.RefreshClaims{}, auth.ErrRefreshTokenExpired
+		return auth.TokenPair{}, auth.ErrRefreshTokenExpired
 	}
 	result, err := tx.Exec(ctx, `UPDATE refresh_tokens SET used_at = NOW() WHERE id = $1 AND used_at IS NULL AND revoked_at IS NULL`, tokenID)
 	if err != nil {
-		return auth.RefreshClaims{}, err
+		return auth.TokenPair{}, err
 	}
 	if result.RowsAffected() != 1 {
-		return auth.RefreshClaims{}, auth.ErrRefreshTokenInvalid
+		return auth.TokenPair{}, auth.ErrRefreshTokenInvalid
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO refresh_tokens (session_id, token_hash, expires_at) VALUES ($1, $2, LEAST($3::timestamptz, $4::timestamptz))`, sessionID, newHash, newExpiresAt, sessionExpiresAt); err != nil {
-		return auth.RefreshClaims{}, err
+		return auth.TokenPair{}, err
+	}
+	claims := auth.RefreshClaims{SessionID: sessionID, UserID: userID}
+	pair, err := issueTokens(claims)
+	if err != nil {
+		return auth.TokenPair{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return auth.RefreshClaims{}, err
+		return auth.TokenPair{}, err
 	}
-	return auth.RefreshClaims{SessionID: sessionID, UserID: userID}, nil
+	return pair, nil
 }

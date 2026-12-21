@@ -32,30 +32,30 @@ func (h *SessionHandler) GetSession(
 	cookie, err := r.Cookie("access_token")
 
 	if err != nil || cookie.Value == "" {
-		writeAuthError(w, 401, "ACCESS_TOKEN_MISSING", "Отсутствует access-токен")
+		writeAuthError(w, http.StatusUnauthorized, "ACCESS_TOKEN_MISSING", "Отсутствует access-токен")
 		return
 	}
 
 	userID, err := h.checkSession(r.Context(), cookie.Value)
 
 	if err != nil {
-		status, code, message := 500, "INTERNAL_ERROR", "Внутренняя ошибка сервера"
+		status, code, message := http.StatusInternalServerError, "INTERNAL_ERROR", "Внутренняя ошибка сервера"
 		switch {
 		case errors.Is(err, auth.ErrInvalidToken):
-			status, code, message = 401, "ACCESS_TOKEN_INVALID", "Недействительный access-токен"
+			status, code, message = http.StatusUnauthorized, "ACCESS_TOKEN_INVALID", "Недействительный access-токен"
 		case errors.Is(err, auth.ErrExpiredToken):
-			status, code, message = 401, "ACCESS_TOKEN_EXPIRED", "Срок действия токена истёк"
+			status, code, message = http.StatusUnauthorized, "ACCESS_TOKEN_EXPIRED", "Срок действия токена истёк"
 		case errors.Is(err, auth.ErrSessionRevoked):
-			status, code, message = 401, "SESSION_REVOKED", "Сессия отозвана"
+			status, code, message = http.StatusUnauthorized, "SESSION_REVOKED", "Сессия отозвана"
 		case errors.Is(err, auth.ErrSessionExpired):
-			status, code, message = 401, "SESSION_EXPIRED", "Срок действия сессии истёк"
+			status, code, message = http.StatusUnauthorized, "SESSION_EXPIRED", "Срок действия сессии истёк"
 		}
 		writeAuthError(w, status, code, message)
 		return
 	}
 
 	if userID == "" {
-		writeAuthError(w, 401, "ACCESS_TOKEN_INVALID", "Недействительный access-токен")
+		writeAuthError(w, http.StatusUnauthorized, "ACCESS_TOKEN_INVALID", "Недействительный access-токен")
 		return
 	}
 
