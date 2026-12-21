@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/ai-review-platform/backend/tests/testutils"
 )
 
@@ -283,6 +285,64 @@ func TestRefreshIntegration(t *testing.T) {
 		}
 		if !revoked {
 			t.Fatal("expected the replaying concurrent request to revoke the session")
+		}
+	})
+
+	t.Run("database unavailable returns internal error", func(t *testing.T) {
+		testutils.CleanupTestDB(t, pool)
+		refreshCookie := login(t)
+		closedPool, err := pgxpool.NewWithConfig(t.Context(), pool.Config())
+		if err != nil {
+			t.Fatalf("failed to create pool: %v", err)
+		}
+		closedPool.Close()
+
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/auth/refresh", nil)
+		request.AddCookie(refreshCookie)
+		response := httptest.NewRecorder()
+		newRouter(closedPool, testSecretKey).ServeHTTP(response, request)
+		if response.Code != http.StatusInternalServerError {
+			t.Fatalf("expected status 500, got %d", response.Code)
+		}
+		var body struct {
+			Code string `json:"code"`
+		}
+		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body.Code != "INTERNAL_ERROR" {
+			t.Fatalf("expected INTERNAL_ERROR, got %q", body.Code)
+		}
+	})
+
+	t.Run("new refresh token can be used successfully", func(t *testing.T) {
+		testutils.CleanupTestDB(t, pool)
+		oldCookie := login(t)
+		refresh := func(cookie *http.Cookie) *http.Cookie {
+			t.Helper()
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/auth/refresh", nil)
+			request.AddCookie(cookie)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != http.StatusOK {
+				t.Fatalf("refresh failed: %d %s", response.Code, response.Body.String())
+			}
+			for _, cookie := range response.Result().Cookies() {
+				if cookie.Name == "refresh_token" {
+					return cookie
+				}
+			}
+			t.Fatal("refresh did not return a new refresh cookie")
+			return nil
+		}
+
+		newCookie := refresh(oldCookie)
+		if newCookie.Value == oldCookie.Value {
+			t.Fatal("expected refresh token rotation")
+		}
+		latestCookie := refresh(newCookie)
+		if latestCookie.Value == newCookie.Value {
+			t.Fatal("expected the second refresh to rotate the token again")
 		}
 	})
 }
