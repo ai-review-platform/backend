@@ -24,26 +24,35 @@ func NewService(
 	}
 }
 
-// CheckSession reports whether the token identifies an active session for its user.
-// It returns false with no error if token verification fails and propagates
-// errors from the session repository.
+// CheckSession returns the user ID if the token identifies an active session.
+// It returns an empty user ID with no error if token verification fails and
+// propagates errors from the session repository.
 func (s *Service) CheckSession(
 	ctx context.Context,
 	token string,
-) (bool, error) {
+) (string, error) {
 	claims, err := s.tokenVerifier.Verify(token)
 
 	if errors.Is(err, ErrInvalidToken) {
-		return false, nil
+		return "", nil
 	}
 
 	if err != nil {
-		return false, err
+		return "", err
 	}
 
-	return s.sessionRepository.IsActive(
+	sessionActive, err := s.sessionRepository.IsActive(
 		ctx,
 		claims.SessionID,
 		claims.UserID,
 	)
+	if err != nil {
+		return "", err
+	}
+
+	if !sessionActive {
+		return "", nil
+	}
+
+	return claims.UserID, nil
 }

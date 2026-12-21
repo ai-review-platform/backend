@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -14,8 +15,15 @@ import (
 const (
 	testSessionID = "550e8400-e29b-41d4-a716-446655440000"
 	testUserID    = "550e8400-e29b-41d4-a716-446655440001"
+	anotherUserID = "550e8400-e29b-41d4-a716-446655440002"
 	testSecretKey = "test-secret-key-0123456789abcdef"
 )
+
+type sessionCase struct {
+	name           string
+	session        *testutils.SessionOptions
+	expectedStatus int
+}
 
 func TestSessionUnauthorized(t *testing.T) {
 	router := newRouter(nil, testSecretKey)
@@ -63,13 +71,7 @@ func TestSessionIntegration(t *testing.T) {
 	router := newRouter(pool, testSecretKey)
 	now := time.Now()
 
-	const anotherUserID = "550e8400-e29b-41d4-a716-446655440002"
-
-	tests := []struct {
-		name           string
-		session        *testutils.SessionOptions
-		expectedStatus int
-	}{
+	runSessionCases(t, pool, router, []sessionCase{
 		{
 			name:           "session not found",
 			session:        nil,
@@ -116,38 +118,7 @@ func TestSessionIntegration(t *testing.T) {
 			},
 			expectedStatus: http.StatusUnauthorized,
 		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Cleanup(func() {
-				testutils.CleanupTestDB(t, pool)
-			})
-
-			testutils.CreateUser(t, pool, testutils.UserOptions{
-				ID:    testUserID,
-				Email: "ivan@example.com",
-				Name:  "Иван",
-			})
-
-			if tt.session != nil {
-				if tt.session.UserID != testUserID {
-					testutils.CreateUser(t, pool, testutils.UserOptions{
-						ID:    tt.session.UserID,
-						Email: "alex@example.com",
-						Name:  "Алексей",
-					})
-				}
-
-				testutils.CreateSession(t, pool, *tt.session)
-			}
-
-			res := requestSession(t, router, validAccessTokenCookie(t))
-			if res.Code != tt.expectedStatus {
-				t.Errorf("expected status %d, got %d", tt.expectedStatus, res.Code)
-			}
-		})
-	}
+	})
 
 	t.Run("database unavailable", func(t *testing.T) {
 		closedPool, err := pgxpool.NewWithConfig(t.Context(), pool.Config())
@@ -163,6 +134,72 @@ func TestSessionIntegration(t *testing.T) {
 			t.Errorf("expected status 500, got %d", res.Code)
 		}
 	})
+}
+
+func runSessionCases(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	router http.Handler,
+	tests []sessionCase,
+) {
+	t.Helper()
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			runSessionCase(t, pool, router, test)
+		})
+	}
+}
+
+func runSessionCase(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	router http.Handler,
+	test sessionCase,
+) {
+	t.Helper()
+	t.Cleanup(func() {
+		testutils.CleanupTestDB(t, pool)
+	})
+
+	testutils.CreateUser(t, pool, testutils.UserOptions{
+		ID:    testUserID,
+		Email: "ivan@example.com",
+		Name:  "Иван",
+	})
+
+	if test.session != nil {
+		if test.session.UserID != testUserID {
+			testutils.CreateUser(t, pool, testutils.UserOptions{
+				ID:    test.session.UserID,
+				Email: "alex@example.com",
+				Name:  "Алексей",
+			})
+		}
+
+		testutils.CreateSession(t, pool, *test.session)
+	}
+
+	res := requestSession(t, router, validAccessTokenCookie(t))
+	if res.Code != test.expectedStatus {
+		t.Errorf("expected status %d, got %d", test.expectedStatus, res.Code)
+	}
+
+	if test.name != "valid session" {
+		return
+	}
+
+	var response struct {
+		UserID string `json:"userId"`
+	}
+
+	if err := json.NewDecoder(res.Body).Decode(&response); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+
+	if response.UserID != testUserID {
+		t.Errorf("expected userId %q, got %q", testUserID, response.UserID)
+	}
 }
 
 func requestSession(
