@@ -1,6 +1,6 @@
 # Backend Architecture and Development Rules
 
-> Реализована проверка сессии по JWT и PostgreSQL. API анализа кода и LLM-интеграция пока не реализованы.
+> Реализованы login и проверка сессии по JWT и PostgreSQL. API анализа кода и LLM-интеграция пока не реализованы.
 
 ## 1. Project Context
 
@@ -81,10 +81,10 @@ Frontend находится в [отдельном репозитории](https
 Основные правила:
 
 - Review Core не импортирует адаптеры и конфигурацию.
-- Auth Core определяет порты `TokenVerifier` и `SessionRepository` и не импортирует HTTP, SQL, JWT или адаптеры.
+- Auth Core определяет порты `TokenVerifier`, `LoginRepository`, `PasswordVerifier` и `TokenIssuer` и не импортирует HTTP, SQL, JWT или адаптеры. Он управляет login-сценарием, случайными токенами и хешированием refresh-токена.
 - HTTP Adapter взаимодействует с ядром через публичные контракты.
 - Ollama Adapter реализует исходящие порты ядра.
-- JWT Adapter проверяет токен; PostgreSQL Adapter читает сессии через pgx.
+- JWT Adapter проверяет и выпускает HS256 access JWT; PostgreSQL Adapter читает credentials и сессии через pgx, сохраняя новую session и refresh hash одной транзакцией.
 - Адаптеры не импортируют друг друга.
 - Адаптеры не импортируют пакет конфигурации.
 - Composition Root отвечает за связывание зависимостей.
@@ -115,7 +115,7 @@ internal/auth/              сервис и исходящие порты
 internal/config/            загрузка переменных окружения
 internal/adapters/http/     маршрутизация и HTTP-ответы
 internal/adapters/jwt/      проверка JWT
-internal/adapters/postgres/  подключение и запрос сессии
+internal/adapters/postgres/  подключение, credentials и транзакции сессий
 tests/architecture/         проверки структуры и depguard
 tests/testutils/            контейнер БД, миграции и фикстуры
 migrations/                 SQL-миграции Goose
@@ -123,7 +123,9 @@ migrations/                 SQL-миграции Goose
 
 Локально нужны Go 1.27.4, Task, golangci-lint 2.15.0, Docker Compose и Goose CLI для ручных миграций. Скопируйте `.env.example` в `.env` и замените шаблонные значения; реальные секреты не должны попадать в Git. `docker compose --env-file .env up -d postgres` запускает БД. Миграции применяются командой `goose -dir migrations postgres "$DATABASE_URL" up` после экспорта `DATABASE_URL` из `.env`. `task run` читает `.env` и запускает приложение. `task check` запускает интеграционные тесты с PostgreSQL через Testcontainers; тестовые миграции применяются автоматически.
 
-Реализован только `GET /api/auth/session`. Он читает cookie `access_token`, проверяет HS256 JWT и наличие активной сессии пользователя. При успешной проверке возвращается `200` и JSON `{ "userId": "<UUID>" }`, где `userId` берётся из проверенных JWT claims. Возвращается `401` при отсутствующем или недействительном токене либо неактивной сессии, `500` при внутренней ошибке проверки или БД.
+`POST /api/auth/login` принимает email и password, выполняет case-insensitive lookup пользователя, проверяет PHC Argon2id hash и наличие подтверждённой почты. При успехе создаёт session и refresh-token hash одной транзакцией, выпускает HS256 access JWT и устанавливает HttpOnly cookies. Возвращается `200` без тела. `400`, `401` и `403` возвращают `{ "code": "...", "userError": "..." }` без технических подробностей.
+
+`GET /api/auth/session` читает cookie `access_token`, проверяет HS256 JWT и наличие активной сессии пользователя. При успешной проверке возвращается `200` и JSON `{ "userId": "<UUID>" }`, где `userId` берётся из проверенных JWT claims. Возвращается `401` при отсутствующем или недействительном токене либо неактивной сессии, `500` при внутренней ошибке проверки или БД.
 
 Не обходить ограничения depguard через промежуточные пакеты.
 

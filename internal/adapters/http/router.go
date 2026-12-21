@@ -3,11 +3,14 @@ package httpadapter
 
 import "net/http"
 
-// NewRouter routes GET requests for /api/auth/session to handler.
-func NewRouter(handler *SessionHandler) *http.ServeMux {
+// NewRouter routes authentication endpoints.
+func NewRouter(sessionHandler *SessionHandler, loginHandlers ...*LoginHandler) *http.ServeMux {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /api/auth/session", handler.GetSession)
+	mux.HandleFunc("GET /api/auth/session", sessionHandler.GetSession)
+	if len(loginHandlers) > 0 && loginHandlers[0] != nil {
+		mux.HandleFunc("POST /api/auth/login", loginHandlers[0].Login)
+	}
 
 	return mux
 }

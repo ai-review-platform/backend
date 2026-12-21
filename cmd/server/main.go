@@ -30,7 +30,7 @@ func main() {
 
 	log.Println("Successfully connected to PostgreSQL")
 
-	router := newRouter(pool, cfg.JWTSecret)
+	router := newRouterWithConfig(pool, cfg)
 
 	server := &http.Server{
 		Addr:              ":" + cfg.ServerPort,
@@ -49,17 +49,39 @@ func main() {
 }
 
 func newRouter(pool *pgxpool.Pool, secretKey string) *http.ServeMux {
+	return newRouterWithConfig(pool, config.Config{
+		JWTSecret:       secretKey,
+		AccessTokenTTL:  15 * time.Minute,
+		RefreshTokenTTL: 30 * 24 * time.Hour,
+	})
+}
+
+func newRouterWithConfig(pool *pgxpool.Pool, cfg config.Config) *http.ServeMux {
+	secretKey := cfg.JWTSecret
 	tokenVerifier := jwtadapter.NewTokenVerifier(secretKey)
 	sessionRepository := postgres.NewSessionRepository(pool)
+	loginRepository := postgres.NewLoginRepository(pool)
+	tokenIssuer := jwtadapter.NewTokenIssuer(secretKey)
 
 	authService := auth.NewService(
 		tokenVerifier,
 		sessionRepository,
 	)
+	loginService := auth.NewLoginService(
+		loginRepository,
+		postgres.Argon2idVerifier{},
+		tokenIssuer,
+	)
 
 	sessionHandler := httpadapter.NewSessionHandler(
 		authService.CheckSession,
 	)
+	loginHandler := httpadapter.NewLoginHandler(
+		loginService.Login,
+		cfg.AccessTokenTTL,
+		cfg.RefreshTokenTTL,
+		cfg.CookieSecure,
+	)
 
-	return httpadapter.NewRouter(sessionHandler)
+	return httpadapter.NewRouter(sessionHandler, loginHandler)
 }
