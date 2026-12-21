@@ -9,6 +9,7 @@ import (
 
 func isAllowedGoPath(path string) bool {
 	allowedPrefixes := []string{
+		"cmd/seed/",
 		"cmd/server/",
 
 		// Business logic
@@ -17,6 +18,7 @@ func isAllowedGoPath(path string) bool {
 
 		// Adapters
 		"internal/adapters/http/",
+		"internal/adapters/argon2id/",
 		"internal/adapters/ollama/",
 		"internal/adapters/jwt/",
 		"internal/adapters/postgres/",
@@ -77,6 +79,8 @@ func TestAllowedGoPaths(t *testing.T) {
 	}{
 		// Allowed paths
 		{"server", "cmd/server/main.go", true},
+		{"seed", "cmd/seed/main.go", true},
+		{"argon2id_adapter", "internal/adapters/argon2id/password.go", true},
 		{"review", "internal/review/service.go", true},
 		{"review_test", "internal/review/service_test.go", true},
 		{"auth", "internal/auth/service.go", true},

@@ -1,13 +1,12 @@
 package testutils
 
 import (
-	"crypto/rand"
-	"encoding/base64"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"golang.org/x/crypto/argon2"
+
+	"github.com/ai-review-platform/backend/internal/adapters/argon2id"
 )
 
 // UserOptions specifies the identity and contact details of a test user.
@@ -65,14 +64,11 @@ func CreatePasswordCredential(t *testing.T, pool *pgxpool.Pool, userID, password
 // Argon2idHash creates a PHC-formatted Argon2id hash for password fixtures.
 func Argon2idHash(t *testing.T, password string) string {
 	t.Helper()
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
+	hash, err := argon2id.Hash(password)
+	if err != nil {
 		t.Fatal(err)
 	}
-	const memory, iterations, parallelism, keyLength = 19 * 1024, 2, 1, 32
-	key := argon2.IDKey([]byte(password), salt, iterations, memory, parallelism, keyLength)
-	encode := base64.RawStdEncoding.EncodeToString
-	return "$argon2id$v=19$m=19456,t=2,p=1$" + encode(salt) + "$" + encode(key)
+	return hash
 }
 
 // CreateSession inserts a session for a test user and fails the test on error.

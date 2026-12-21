@@ -17,6 +17,12 @@ tasks:
     cmds:
       - go run ./cmd/server
 
+  db:seed:
+    desc: Seed the local database with a test user
+    dotenv: ['.env']
+    cmds:
+      - go run ./cmd/seed
+
   format:
     desc: Format Go source files
     cmds:
