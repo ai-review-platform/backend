@@ -13,6 +13,7 @@ type Service struct {
 	loginRepository   LoginRepository
 	passwordVerifier  PasswordVerifier
 	tokenIssuer       TokenIssuer
+	refreshRepository RefreshRepository
 }
 
 // NewService returns a service that uses tokenVerifier to validate tokens
@@ -32,11 +33,13 @@ func NewLoginService(
 	loginRepository LoginRepository,
 	passwordVerifier PasswordVerifier,
 	tokenIssuer TokenIssuer,
+	refreshRepository RefreshRepository,
 ) *Service {
 	return &Service{
-		loginRepository:  loginRepository,
-		passwordVerifier: passwordVerifier,
-		tokenIssuer:      tokenIssuer,
+		loginRepository:   loginRepository,
+		passwordVerifier:  passwordVerifier,
+		tokenIssuer:       tokenIssuer,
+		refreshRepository: refreshRepository,
 	}
 }
 
@@ -50,14 +53,17 @@ func (s *Service) CheckSession(
 	claims, err := s.tokenVerifier.Verify(token)
 
 	if errors.Is(err, ErrInvalidToken) {
-		return "", nil
+		return "", ErrInvalidToken
+	}
+	if errors.Is(err, ErrExpiredToken) {
+		return "", ErrExpiredToken
 	}
 
 	if err != nil {
 		return "", err
 	}
 
-	sessionActive, err := s.sessionRepository.IsActive(
+	sessionState, err := s.sessionRepository.Status(
 		ctx,
 		claims.SessionID,
 		claims.UserID,
@@ -66,8 +72,13 @@ func (s *Service) CheckSession(
 		return "", err
 	}
 
-	if !sessionActive {
-		return "", nil
+	switch sessionState {
+	case SessionRevoked:
+		return "", ErrSessionRevoked
+	case SessionExpired:
+		return "", ErrSessionExpired
+	case SessionNotFound:
+		return "", ErrInvalidToken
 	}
 
 	return claims.UserID, nil

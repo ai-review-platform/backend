@@ -23,6 +23,7 @@ type sessionCase struct {
 	name           string
 	session        *testutils.SessionOptions
 	expectedStatus int
+	expectedCode   string
 }
 
 func TestSessionUnauthorized(t *testing.T) {
@@ -30,14 +31,15 @@ func TestSessionUnauthorized(t *testing.T) {
 	now := time.Now()
 
 	tests := []struct {
-		name   string
-		cookie *http.Cookie
+		name         string
+		cookie       *http.Cookie
+		expectedCode string
 	}{
-		{name: "missing cookie"},
-		{name: "empty cookie", cookie: accessTokenCookie("")},
-		{name: "invalid JWT", cookie: accessTokenCookie("invalid-token")},
+		{name: "missing cookie", expectedCode: "ACCESS_TOKEN_MISSING"},
+		{name: "empty cookie", cookie: accessTokenCookie(""), expectedCode: "ACCESS_TOKEN_MISSING"},
+		{name: "invalid JWT", cookie: accessTokenCookie("invalid-token"), expectedCode: "ACCESS_TOKEN_INVALID"},
 		{
-			name: "expired JWT",
+			name: "expired JWT", expectedCode: "ACCESS_TOKEN_EXPIRED",
 			cookie: accessTokenCookie(testutils.GenerateToken(t, testutils.TokenOptions{
 				SessionID: testSessionID,
 				UserID:    testUserID,
@@ -46,7 +48,7 @@ func TestSessionUnauthorized(t *testing.T) {
 			})),
 		},
 		{
-			name: "invalid JWT signature",
+			name: "invalid JWT signature", expectedCode: "ACCESS_TOKEN_INVALID",
 			cookie: accessTokenCookie(testutils.GenerateToken(t, testutils.TokenOptions{
 				SessionID: testSessionID,
 				UserID:    testUserID,
@@ -62,6 +64,7 @@ func TestSessionUnauthorized(t *testing.T) {
 			if res.Code != http.StatusUnauthorized {
 				t.Errorf("expected status 401, got %d", res.Code)
 			}
+			assertErrorCode(t, res, tt.expectedCode)
 		})
 	}
 }
@@ -76,6 +79,7 @@ func TestSessionIntegration(t *testing.T) {
 			name:           "session not found",
 			session:        nil,
 			expectedStatus: http.StatusUnauthorized,
+			expectedCode:   "ACCESS_TOKEN_INVALID",
 		},
 		{
 			name: "valid session",
@@ -97,6 +101,7 @@ func TestSessionIntegration(t *testing.T) {
 				RevokedAt: &now,
 			},
 			expectedStatus: http.StatusUnauthorized,
+			expectedCode:   "SESSION_REVOKED",
 		},
 		{
 			name: "expired session",
@@ -107,6 +112,7 @@ func TestSessionIntegration(t *testing.T) {
 				ExpiresAt: now.Add(-24 * time.Hour),
 			},
 			expectedStatus: http.StatusUnauthorized,
+			expectedCode:   "SESSION_EXPIRED",
 		},
 		{
 			name: "session belongs to another user",
@@ -117,6 +123,7 @@ func TestSessionIntegration(t *testing.T) {
 				ExpiresAt: now.Add(24 * time.Hour),
 			},
 			expectedStatus: http.StatusUnauthorized,
+			expectedCode:   "ACCESS_TOKEN_INVALID",
 		},
 	})
 
@@ -133,6 +140,7 @@ func TestSessionIntegration(t *testing.T) {
 		if res.Code != http.StatusInternalServerError {
 			t.Errorf("expected status 500, got %d", res.Code)
 		}
+		assertErrorCode(t, res, "INTERNAL_ERROR")
 	})
 }
 
@@ -184,6 +192,9 @@ func runSessionCase(
 	if res.Code != test.expectedStatus {
 		t.Errorf("expected status %d, got %d", test.expectedStatus, res.Code)
 	}
+	if test.expectedCode != "" {
+		assertErrorCode(t, res, test.expectedCode)
+	}
 
 	if test.name != "valid session" {
 		return
@@ -199,6 +210,19 @@ func runSessionCase(
 
 	if response.UserID != testUserID {
 		t.Errorf("expected userId %q, got %q", testUserID, response.UserID)
+	}
+}
+
+func assertErrorCode(t *testing.T, res *httptest.ResponseRecorder, expected string) {
+	t.Helper()
+	var body struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatalf("failed to decode error response: %v", err)
+	}
+	if body.Code != expected {
+		t.Errorf("expected error code %q, got %q", expected, body.Code)
 	}
 }
 

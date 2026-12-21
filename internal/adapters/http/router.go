@@ -10,6 +10,7 @@ func NewRouter(sessionHandler *SessionHandler, loginHandlers ...*LoginHandler) *
 	mux.HandleFunc("GET /api/auth/session", sessionHandler.GetSession)
 	if len(loginHandlers) > 0 && loginHandlers[0] != nil {
 		mux.HandleFunc("POST /api/auth/login", loginHandlers[0].Login)
+		mux.HandleFunc("POST /api/auth/refresh", loginHandlers[0].Refresh)
 	}
 
 	return mux

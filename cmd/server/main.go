@@ -72,6 +72,7 @@ func newRouterWithConfig(pool *pgxpool.Pool, cfg config.Config) *http.ServeMux {
 		loginRepository,
 		argon2id.Verifier{},
 		tokenIssuer,
+		loginRepository,
 	)
 
 	sessionHandler := httpadapter.NewSessionHandler(
@@ -79,6 +80,7 @@ func newRouterWithConfig(pool *pgxpool.Pool, cfg config.Config) *http.ServeMux {
 	)
 	loginHandler := httpadapter.NewLoginHandler(
 		loginService.Login,
+		loginService.Refresh,
 		cfg.AccessTokenTTL,
 		cfg.RefreshTokenTTL,
 		cfg.CookieSecure,

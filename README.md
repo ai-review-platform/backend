@@ -25,7 +25,7 @@ task run
 
 `GET /api/auth/session` читает JWT из cookie `access_token`. JWT должен иметь подпись HS256, срок действия, `sub` (ID пользователя) и `sid` (ID сессии). Сессия должна принадлежать пользователю, не быть отозвана и не истечь.
 
-`POST /api/auth/login` принимает `{ "email": "...", "password": "..." }`. Email ищется без учёта регистра. При успехе создаются session и хеш refresh-токена в одной транзакции, а в HttpOnly cookies устанавливаются `access_token` и `refresh_token`; ответ — `200` без тела. Cookies используют `Path=/`, `SameSite=Lax`, а `Secure` определяется `COOKIE_SECURE`.
+`POST /api/auth/login` принимает `{ "email": "...", "password": "..." }`. Email ищется без учёта регистра. При успехе создаются session и хеш refresh-токена в одной транзакции, а в HttpOnly cookies устанавливаются `access_token` и `refresh_token`; ответ — `200` без тела. Cookie `access_token` использует `Path=/api`, `refresh_token` — `Path=/api/auth/refresh`, `SameSite=Lax`, а `Secure` определяется `COOKIE_SECURE`.
 
 Ошибки login имеют JSON-формат `{ "code": "...", "userError": "..." }`: `400 INVALID_REQUEST`, `401 INVALID_CREDENTIALS`, `403 EMAIL_NOT_VERIFIED`. Технические подробности клиенту не возвращаются.
 
@@ -35,7 +35,9 @@ task run
 | `401 Unauthorized` | Cookie отсутствует или пустая, токен недействителен либо сессия неактивна |
 | `500 Internal Server Error` | Ошибка проверки токена или запроса к хранилищу |
 
-При успешной проверке ответ содержит `application/json` с `userId`, взятым из проверенных JWT claims. Регистрация, refresh и logout пока не реализованы.
+При успешной проверке ответ содержит `application/json` с `userId`, взятым из проверенных JWT claims. `POST /api/auth/refresh` получает refresh-токен из HttpOnly cookie и атомарно ротирует его: старый токен помечается использованным, access JWT выпускается до фиксации транзакции, новый refresh устанавливается вместе с новым access-токеном. Повторное использование старого токена атомарно отзывает связанную сессию и возвращает `REFRESH_TOKEN_INVALID`.
+
+Ошибки login, session и refresh имеют единый формат `{ "code": "...", "userError": "..." }`. Используются стабильные коды `INVALID_CREDENTIALS`, `ACCESS_TOKEN_MISSING`, `ACCESS_TOKEN_EXPIRED`, `ACCESS_TOKEN_INVALID`, `REFRESH_TOKEN_MISSING`, `REFRESH_TOKEN_EXPIRED`, `REFRESH_TOKEN_INVALID`, `SESSION_REVOKED`, `SESSION_EXPIRED`, `EMAIL_NOT_VERIFIED` и `INTERNAL_ERROR`. Технические подробности внутренних ошибок клиенту не возвращаются.
 
 ## Архитектура
 
