@@ -10,6 +10,9 @@ import (
 type Service struct {
 	tokenVerifier     TokenVerifier
 	sessionRepository SessionRepository
+	loginRepository   LoginRepository
+	passwordVerifier  PasswordVerifier
+	tokenIssuer       TokenIssuer
 }
 
 // NewService returns a service that uses tokenVerifier to validate tokens
@@ -21,6 +24,19 @@ func NewService(
 	return &Service{
 		tokenVerifier:     tokenVerifier,
 		sessionRepository: sessionRepository,
+	}
+}
+
+// NewLoginService returns a service with the dependencies required by login.
+func NewLoginService(
+	loginRepository LoginRepository,
+	passwordVerifier PasswordVerifier,
+	tokenIssuer TokenIssuer,
+) *Service {
+	return &Service{
+		loginRepository:  loginRepository,
+		passwordVerifier: passwordVerifier,
+		tokenIssuer:      tokenIssuer,
 	}
 }
 

@@ -1,6 +1,6 @@
 # AI Code Review Backend
 
-Go backend проекта AI Code Review Assistant. Сейчас реализована проверка существующей пользовательской сессии по JWT и записи в PostgreSQL. API анализа кода и интеграция с LLM пока не реализованы.
+Go backend проекта AI Code Review Assistant. Реализованы вход по email/password с Argon2id, сессии PostgreSQL и проверка пользовательской сессии по JWT. API анализа кода и интеграция с LLM пока не реализованы.
 
 ## Локальный запуск
 
@@ -19,9 +19,15 @@ task run
 
 `JWT_SECRET`, `SERVER_PORT` и `DATABASE_URL` обязательны для запуска. Приложение подключается к PostgreSQL, но не применяет миграции автоматически.
 
+`ACCESS_TOKEN_TTL` и `REFRESH_TOKEN_TTL` принимают Go-duration (по умолчанию `15m` и `720h`). `COOKIE_SECURE=false` оставляет cookies доступными для локального HTTP; в production за HTTPS следует установить `COOKIE_SECURE=true`.
+
 ## API
 
 `GET /api/auth/session` читает JWT из cookie `access_token`. JWT должен иметь подпись HS256, срок действия, `sub` (ID пользователя) и `sid` (ID сессии). Сессия должна принадлежать пользователю, не быть отозвана и не истечь.
+
+`POST /api/auth/login` принимает `{ "email": "...", "password": "..." }`. Email ищется без учёта регистра. При успехе создаются session и хеш refresh-токена в одной транзакции, а в HttpOnly cookies устанавливаются `access_token` и `refresh_token`; ответ — `200` без тела. Cookies используют `Path=/`, `SameSite=Lax`, а `Secure` определяется `COOKIE_SECURE`.
+
+Ошибки login имеют JSON-формат `{ "code": "...", "userError": "..." }`: `400 INVALID_REQUEST`, `401 INVALID_CREDENTIALS`, `403 EMAIL_NOT_VERIFIED`. Технические подробности клиенту не возвращаются.
 
 | Статус | Условие |
 | --- | --- |
@@ -29,7 +35,7 @@ task run
 | `401 Unauthorized` | Cookie отсутствует или пустая, токен недействителен либо сессия неактивна |
 | `500 Internal Server Error` | Ошибка проверки токена или запроса к хранилищу |
 
-При успешной проверке ответ содержит `application/json` с `userId`, взятым из проверенных JWT claims. Других реализованных маршрутов API нет.
+При успешной проверке ответ содержит `application/json` с `userId`, взятым из проверенных JWT claims. Регистрация, refresh и logout пока не реализованы.
 
 ## Архитектура
 
