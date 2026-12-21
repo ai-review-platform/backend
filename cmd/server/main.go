@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ai-review-platform/backend/internal/adapters/argon2id"
 	httpadapter "github.com/ai-review-platform/backend/internal/adapters/http"
 	jwtadapter "github.com/ai-review-platform/backend/internal/adapters/jwt"
 	"github.com/ai-review-platform/backend/internal/adapters/postgres"
@@ -69,7 +70,7 @@ func newRouterWithConfig(pool *pgxpool.Pool, cfg config.Config) *http.ServeMux {
 	)
 	loginService := auth.NewLoginService(
 		loginRepository,
-		postgres.Argon2idVerifier{},
+		argon2id.Verifier{},
 		tokenIssuer,
 	)
 
