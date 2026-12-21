@@ -83,6 +83,34 @@ func TestLoginIntegration(t *testing.T) {
 		if sessionCount != 1 || refreshCount != 1 {
 			t.Fatalf("expected one session and one refresh token, got %d and %d", sessionCount, refreshCount)
 		}
+
+		refreshRequest := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/auth/refresh", nil)
+		refreshRequest.AddCookie(refreshCookie)
+		refreshResponse := httptest.NewRecorder()
+		router.ServeHTTP(refreshResponse, refreshRequest)
+		if refreshResponse.Code != http.StatusOK || len(refreshResponse.Result().Cookies()) != 2 {
+			t.Fatalf("expected refresh 200 with rotated cookies, got %d and %d cookies: %s", refreshResponse.Code, len(refreshResponse.Result().Cookies()), refreshResponse.Body.String())
+		}
+		if refreshResponse.Result().Cookies()[1].Value == refreshCookie.Value {
+			t.Fatal("expected refresh token rotation")
+		}
+
+		replayRequest := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/auth/refresh", nil)
+		replayRequest.AddCookie(refreshCookie)
+		replayResponse := httptest.NewRecorder()
+		router.ServeHTTP(replayResponse, replayRequest)
+		if replayResponse.Code != http.StatusUnauthorized {
+			t.Fatalf("expected replay to be unauthorized, got %d", replayResponse.Code)
+		}
+		var replayError struct {
+			Code string `json:"code"`
+		}
+		if err := json.NewDecoder(replayResponse.Body).Decode(&replayError); err != nil {
+			t.Fatal(err)
+		}
+		if replayError.Code != "REFRESH_TOKEN_INVALID" {
+			t.Fatalf("expected REFRESH_TOKEN_INVALID, got %q", replayError.Code)
+		}
 	})
 
 	tests := []struct {

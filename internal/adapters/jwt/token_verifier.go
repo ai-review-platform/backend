@@ -43,6 +43,9 @@ func (v *TokenVerifier) Verify(tokenString string) (auth.TokenClaims, error) {
 	)
 
 	if err != nil {
+		if errors.Is(err, jwt.ErrTokenExpired) {
+			return auth.TokenClaims{}, auth.ErrExpiredToken
+		}
 		if isInvalidTokenError(err) {
 			return auth.TokenClaims{}, auth.ErrInvalidToken
 		}

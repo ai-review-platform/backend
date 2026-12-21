@@ -2,8 +2,13 @@ package postgres
 
 import (
 	"context"
+	"errors"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ai-review-platform/backend/internal/auth"
 )
 
 // SessionRepository looks up user sessions in PostgreSQL.
@@ -18,34 +23,33 @@ func NewSessionRepository(pool *pgxpool.Pool) *SessionRepository {
 	}
 }
 
-// IsActive reports whether the session belongs to the user and has neither
-// expired nor been revoked.
-func (r *SessionRepository) IsActive(
+// Status reports whether the session is active, expired, revoked, or missing.
+func (r *SessionRepository) Status(
 	ctx context.Context,
 	sessionID string,
 	userID string,
-) (bool, error) {
-	var sessionExists bool
-
+) (auth.SessionState, error) {
+	var revokedAt *time.Time
+	var expiresAt time.Time
 	err := r.pool.QueryRow(
 		ctx,
-		`
-            SELECT EXISTS (
-                SELECT 1
-                FROM sessions
-                WHERE id = $1
-                  AND user_id = $2
-                  AND revoked_at IS NULL
-                  AND expires_at > NOW()
-            )
+		`SELECT revoked_at, expires_at FROM sessions WHERE id = $1 AND user_id = $2
         `,
 		sessionID,
 		userID,
-	).Scan(&sessionExists)
+	).Scan(&revokedAt, &expiresAt)
 
 	if err != nil {
-		return false, err
+		if errors.Is(err, pgx.ErrNoRows) {
+			return auth.SessionNotFound, nil
+		}
+		return auth.SessionNotFound, err
 	}
-
-	return sessionExists, nil
+	if revokedAt != nil {
+		return auth.SessionRevoked, nil
+	}
+	if !expiresAt.After(time.Now()) {
+		return auth.SessionExpired, nil
+	}
+	return auth.SessionActive, nil
 }

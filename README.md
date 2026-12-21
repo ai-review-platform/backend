@@ -35,7 +35,9 @@ task run
 | `401 Unauthorized` | Cookie отсутствует или пустая, токен недействителен либо сессия неактивна |
 | `500 Internal Server Error` | Ошибка проверки токена или запроса к хранилищу |
 
-При успешной проверке ответ содержит `application/json` с `userId`, взятым из проверенных JWT claims. Регистрация, refresh и logout пока не реализованы.
+При успешной проверке ответ содержит `application/json` с `userId`, взятым из проверенных JWT claims. `POST /api/auth/refresh` получает refresh-токен из HttpOnly cookie и атомарно ротирует его: старый токен помечается использованным, новый устанавливается вместе с новым access-токеном. Повторное использование старого токена возвращает `REFRESH_TOKEN_INVALID`.
+
+Ошибки login, session и refresh имеют единый формат `{ "code": "...", "userError": "..." }`. Используются стабильные коды `INVALID_CREDENTIALS`, `ACCESS_TOKEN_MISSING`, `ACCESS_TOKEN_EXPIRED`, `ACCESS_TOKEN_INVALID`, `REFRESH_TOKEN_MISSING`, `REFRESH_TOKEN_EXPIRED`, `REFRESH_TOKEN_INVALID`, `SESSION_REVOKED`, `SESSION_EXPIRED`, `EMAIL_NOT_VERIFIED` и `INTERNAL_ERROR`. Технические подробности внутренних ошибок клиенту не возвращаются.
 
 ## Архитектура
 

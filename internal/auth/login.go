@@ -41,6 +41,9 @@ type LoginResult struct {
 	RefreshToken string
 }
 
+// RefreshResult contains newly issued authentication cookies.
+type RefreshResult struct{ AccessToken, RefreshToken string }
+
 // Login authenticates a user and persists its session and refresh-token hash.
 func (s *Service) Login(
 	ctx context.Context,
@@ -97,6 +100,27 @@ func (s *Service) Login(
 	}
 
 	return LoginResult{AccessToken: accessToken, RefreshToken: refreshToken}, nil
+}
+
+// Refresh atomically rotates a refresh token and issues a new access token.
+func (s *Service) Refresh(ctx context.Context, refreshToken string, accessTokenTTL, refreshTokenTTL time.Duration) (RefreshResult, error) {
+	if refreshToken == "" || accessTokenTTL <= 0 || refreshTokenTTL <= 0 {
+		return RefreshResult{}, ErrRefreshTokenInvalid
+	}
+	newRefreshToken, err := randomToken()
+	if err != nil {
+		return RefreshResult{}, err
+	}
+	now := time.Now()
+	claims, err := s.refreshRepository.RotateRefreshToken(ctx, hashToken(refreshToken), hashToken(newRefreshToken), now.Add(refreshTokenTTL))
+	if err != nil {
+		return RefreshResult{}, err
+	}
+	accessToken, err := s.tokenIssuer.Issue(claims.UserID, claims.SessionID, now.Add(accessTokenTTL))
+	if err != nil {
+		return RefreshResult{}, err
+	}
+	return RefreshResult{AccessToken: accessToken, RefreshToken: newRefreshToken}, nil
 }
 
 func randomUUID() (string, error) {
